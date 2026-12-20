@@ -1,0 +1,10 @@
+experiment_id: optimize_sqlite
+benchmark: sqlite
+workers: 2
+rounds: 3
+seeds: [1, 2, 3]
+compare: true
+model:
+  client: fixture
+  model_name: scripted-control
+  sampling_seed: 17

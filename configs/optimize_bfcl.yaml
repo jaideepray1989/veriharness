@@ -1,0 +1,14 @@
+experiment_id: optimize_bfcl
+benchmark: bfcl
+workers: 2
+rounds: 3
+max_steps: 10
+seeds: [1, 2, 3]
+compare: true
+model:
+  client: local
+  model_name: local
+  endpoint: http://127.0.0.1:8080/v1/chat/completions
+  temperature: 0
+  sampling_seed: 17
+  max_output_tokens: 96

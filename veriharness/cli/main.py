@@ -4,6 +4,7 @@ import json
 import os
 import socket
 import urllib.parse
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Optional
 
@@ -87,6 +88,42 @@ def run_replay_repair(
     config_obj.backend = backend
     run_dir = ReplayRepairRunner(config_obj, raw_config=raw).run()
     console.print(f"Replay repair run complete: {run_dir}")
+
+
+@app.command("optimize-harness")
+def optimize_harness(
+    config: Path = typer.Option(Path("configs/optimize_smoke.yaml"), exists=True, dir_okay=False),
+    workers: Optional[int] = typer.Option(None, min=1, help="CPU workers; 1 runs in-process."),
+    gguf: Optional[Path] = typer.Option(
+        None, exists=True, dir_okay=False, help="Run llama-server locally with these frozen weights."
+    ),
+    smoke_cases: Optional[int] = typer.Option(
+        None, min=1, help="Cap each split, run one parallel search seed, disable promotion."
+    ),
+    retail: bool = typer.Option(False, "--retail", help="Also measure transfer to tau2 retail."),
+) -> None:
+    """Compare a baseline to parallel text edits and issue one held-out decision."""
+    from veriharness.optimization.campaign import SearchConfig, run_campaign
+    from veriharness.optimization.local_server import serve_gguf
+
+    raw = yaml.safe_load(config.read_text(encoding="utf-8"))
+    if workers is not None:
+        raw["workers"] = workers
+    if smoke_cases is not None:
+        raw["smoke_cases"] = smoke_cases
+    if retail:
+        raw["retail"] = True
+    with ExitStack() as stack:
+        if gguf:
+            raw["model"].update(stack.enter_context(serve_gguf(gguf)))
+        path = run_campaign(SearchConfig.model_validate(raw))
+    report = json.loads((path / "decision.json").read_text(encoding="utf-8"))
+    _emit_json({
+        "decision": str(path / "decision.json"),
+        "status": report["status"],
+        "selected": report["selected"]["id"],
+        "reasons": report["reasons"],
+    })
 
 
 @app.command("resume-run")
@@ -307,6 +344,10 @@ def plot(run_dir: Path = typer.Option(..., help="Run directory.")) -> None:
 @app.command("inspect-run")
 def inspect_run(run_dir: Path = typer.Option(..., help="Run directory.")) -> None:
     run_dir = _resolve_run_dir(run_dir)
+    decision = run_dir / "decision.json"
+    if decision.is_file():
+        _emit_json(json.loads(decision.read_text(encoding="utf-8")))
+        return
     rows = read_results(run_dir)
     variants = sorted({row["variant"] for row in rows})
     console.print(f"Run: {run_dir}")
