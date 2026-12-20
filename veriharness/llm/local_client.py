@@ -29,16 +29,25 @@ class LocalClient:
         self.timeout_seconds = timeout_seconds
 
     def generate(self, request: LeafRequest) -> str:
+        data = self.chat(
+            [
+                {"role": "system", "content": "Return only LeafOutput JSON."},
+                {"role": "user", "content": render_leaf_prompt(request)},
+            ]
+        )
+        return data["choices"][0]["message"]["content"]
+
+    def chat(self, messages: list[dict[str, str]], *, response_format: dict | None = None) -> dict:
+        """Keep usage and finish metadata for callers that score multi-turn conversations."""
         payload = {
             "model": self.model,
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
             "stream": False,
-            "messages": [
-                {"role": "system", "content": "Return only LeafOutput JSON."},
-                {"role": "user", "content": render_leaf_prompt(request)},
-            ],
+            "messages": messages,
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
         if self.top_p is not None:
             payload["top_p"] = self.top_p
         if self.seed is not None:
@@ -49,6 +58,4 @@ class LocalClient:
             headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=self.timeout_seconds) as response:  # nosec - user configured local endpoint
-            data = json.loads(response.read().decode("utf-8"))
-        content = data["choices"][0]["message"]["content"]
-        return content
+            return json.loads(response.read().decode("utf-8"))
